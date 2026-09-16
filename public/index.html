@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Find Satellite</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.3/satellite.min.js"></script>
+<!-- Lucide: usiamo i file SVG statici via fetch, nessuna dipendenza JS -->
+
+<style>
+  :root {
+    --bg:     #08101a;
+    --bg2:    #0c1825;
+    --bg3:    #111f30;
+    --border: #1c2d42;
+    --accent: #00d4ff;
+    --text:   #c0d0e8;
+    --text2:  #6888a8;
+    --panel-w: 300px;
+
+    /* satellite state colours */
+    --c-idle:    #c0d0e8;   /* white-ish: far away     */
+    --c-soon:    #f5c400;   /* yellow:   pass <2h      */
+    --c-now:     #00ff88;   /* green:    overhead now  */
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; background:var(--bg); color:var(--text);
+              font-family:'SF Mono','Fira Code',monospace; font-size:13px;
+              overflow:hidden; }
+
+  /* ── layout ── */
+  #app { display:grid; grid-template-columns:var(--panel-w) 1fr;
+         grid-template-rows:46px 1fr; height:100vh; }
+
+  /* ── topbar ── */
+  #topbar { grid-column:1/-1; display:flex; align-items:center; gap:10px;
+            padding:0 14px; background:var(--bg2); border-bottom:1px solid var(--border); z-index:1000; }
+  .logo { font-size:15px; font-weight:700; color:var(--accent); letter-spacing:2px;
+          display:flex; align-items:center; gap:7px; white-space:nowrap; }
+  #loc-btn { display:flex; align-items:center; gap:6px; background:var(--bg3);
+             border:1px solid var(--border); border-radius:6px; padding:4px 10px;
+             font-size:12px; color:var(--text2); cursor:pointer; transition:border-color .2s;
+             font-family:inherit; }
+  #loc-btn:hover { border-color:var(--accent); color:var(--text); }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--c-now);
+         animation:blink 2s infinite; }
+  #tleinfo { margin-left:auto; font-size:11px; color:var(--text2); }
+  #clock { font-size:12px; color:var(--accent); min-width:155px; text-align:right; }
+
+  /* ── sidebar ── */
+  #sidebar { background:var(--bg2); border-right:1px solid var(--border);
+             display:flex; flex-direction:column; overflow:hidden; }
+  .panel-hdr { padding:9px 12px 7px; font-size:10px; font-weight:700;
+               letter-spacing:1.5px; color:var(--text2); text-transform:uppercase;
+               border-bottom:1px solid var(--border); }
+
+  #sat-list { flex:1; overflow-y:auto; padding:5px; }
+  #sat-list::-webkit-scrollbar { width:3px; }
+  #sat-list::-webkit-scrollbar-thumb { background:var(--border); }
+
+  .sat-card { background:var(--bg3); border:1px solid var(--border); border-radius:7px;
+              padding:9px 11px; margin-bottom:5px; cursor:pointer; transition:all .2s;
+              position:relative; overflow:hidden; }
+  .sat-card:hover { border-color:var(--accent); }
+  .sat-card.selected { border-color:var(--accent) !important; }
+
+  /* left stripe = satellite state colour */
+  .sat-stripe { position:absolute; left:0; top:0; bottom:0; width:3px; border-radius:7px 0 0 7px; }
+
+  .sat-card .sat-name { font-weight:700; font-size:13px; display:flex; align-items:center;
+                        gap:6px; margin-bottom:3px; }
+  .sat-card .sat-freq { font-size:12px; margin-bottom:5px; }
+  .sat-card .sat-row  { display:flex; justify-content:space-between; align-items:center; }
+  .sat-card .elev-lbl { font-size:12px; color:var(--text2); }
+  .sat-card .elev-lbl b { color:var(--text); }
+  .sat-card .np { font-size:11px; color:var(--text2); text-align:right; }
+  .sat-card .badge-now { display:none; background:var(--c-now); color:#000;
+                         font-size:10px; font-weight:700; letter-spacing:1px;
+                         padding:1px 6px; border-radius:10px; }
+  .state-now  .badge-now  { display:inline-block; }
+  .state-now  .sat-stripe { background:var(--c-now); box-shadow:0 0 8px var(--c-now); }
+  .state-soon .sat-stripe { background:var(--c-soon); }
+  .state-idle .sat-stripe { background:var(--text2); }
+  .state-now  { border-color:var(--c-now) !important; background:#001a0e; animation:glow 2s infinite; }
+  .state-soon { border-color:var(--c-soon) !important; }
+
+  /* ── passes panel ── */
+  #passes-panel { border-top:1px solid var(--border); max-height:210px;
+                  display:flex; flex-direction:column; }
+  #passes-hdr { padding:8px 12px; font-size:10px; font-weight:700; letter-spacing:1.5px;
+                color:var(--text2); text-transform:uppercase; border-bottom:1px solid var(--border);
+                cursor:pointer; display:flex; justify-content:space-between; user-select:none; }
+  #passes-hdr:hover { color:var(--text); }
+  #passes-list { overflow-y:auto; flex:1; padding:3px 5px; }
+  #passes-list::-webkit-scrollbar { width:3px; }
+  #passes-list::-webkit-scrollbar-thumb { background:var(--border); }
+
+  .pass-row { display:grid; grid-template-columns:76px 1fr 42px 46px;
+              gap:4px; padding:5px 6px; border-radius:4px;
+              border-bottom:1px solid var(--border); font-size:11px;
+              align-items:center; cursor:pointer; }
+  .pass-row:hover { background:var(--bg3); }
+  .pass-sat  { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pass-time { color:var(--text2); }
+  .pass-el   { text-align:right; font-weight:700; }
+  .pass-dur  { color:var(--text2); text-align:right; }
+  .el-lo { color:#f5c400; } .el-mid { color:#ff8800; } .el-hi { color:#ff3355; }
+
+  /* ── map ── */
+  #map { background:var(--bg); }
+  .leaflet-container { background:#04090f !important; }
+
+  /* ── settings modal ── */
+  #overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.72);
+             z-index:9000; align-items:center; justify-content:center; }
+  #overlay.open { display:flex; }
+  #modal { background:var(--bg2); border:1px solid var(--border); border-radius:10px;
+           padding:22px; width:360px; max-width:95vw; }
+  #modal h2 { font-size:14px; color:var(--accent); margin-bottom:18px; letter-spacing:1px; }
+  .fld { margin-bottom:14px; }
+  .fld label { display:block; font-size:10px; color:var(--text2); text-transform:uppercase;
+               letter-spacing:1px; margin-bottom:5px; }
+  .fld input { width:100%; background:var(--bg3); border:1px solid var(--border);
+               border-radius:5px; padding:7px 11px; color:var(--text); font-family:inherit;
+               font-size:13px; outline:none; transition:border-color .2s; }
+  .fld input:focus { border-color:var(--accent); }
+  .fld .rrow { display:flex; align-items:center; gap:9px; }
+  .fld input[type=range] { flex:1; accent-color:var(--accent); padding:0; }
+  .rv { color:var(--accent); font-weight:700; min-width:38px; text-align:right; }
+  .mbtns { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+  .mbtns button { background:var(--bg3); border:1px solid var(--border); border-radius:5px;
+                  padding:7px 16px; color:var(--text); cursor:pointer; font-family:inherit;
+                  font-size:12px; transition:opacity .2s; }
+  .mbtns button.ok { background:var(--accent); border-color:var(--accent); color:#000; font-weight:700; }
+  .mbtns button:hover { opacity:.85; }
+
+  /* ── loading ── */
+  #loading { position:fixed; inset:0; background:var(--bg); display:flex;
+             flex-direction:column; align-items:center; justify-content:center;
+             z-index:99999; gap:14px; }
+  .spin { width:36px; height:36px; border:3px solid var(--border);
+          border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; }
+
+  /* ── leaflet overrides ── */
+  .sat-tooltip { background:var(--bg2) !important; border:1px solid var(--border) !important;
+                 border-radius:6px !important; color:var(--text) !important;
+                 font-family:'SF Mono',monospace !important; font-size:12px !important;
+                 padding:6px 10px !important; white-space:nowrap; }
+
+  /* ── animations ── */
+  @keyframes spin   { to { transform:rotate(360deg); } }
+  @keyframes blink  { 0%,100%{opacity:1} 50%{opacity:.4} }
+  @keyframes glow   { 0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,.25)} 50%{box-shadow:0 0 0 5px rgba(0,255,136,0)} }
+  @keyframes satPop { 0%,100%{transform:scale(1)} 50%{transform:scale(1.45)} }
+
+  .saticon        { display:block; transition:filter .4s, transform .6s; line-height:1; }
+  .saticon.anim   { animation:satPop 1.2s infinite; }
+  .saticon svg    { display:block; }
+  .user-icon      { display:flex; align-items:center; justify-content:center;
+                    animation:userP 2s infinite; }
+  @keyframes userP { 0%{filter:drop-shadow(0 0 2px var(--accent))} 70%{filter:drop-shadow(0 0 10px var(--accent))} 100%{filter:drop-shadow(0 0 2px var(--accent))} }
+
+  /* ── info modal ── */
+  #info-overlay { display:none; }
+  #info-overlay.open { display:flex !important; }
+  .info-sec { margin-bottom:18px; }
+  .info-sec h3 { font-size:11px; text-transform:uppercase; letter-spacing:1.2px;
+                 color:var(--accent); margin-bottom:8px; }
+  .info-sec p { color:var(--text); line-height:1.6; font-size:12px; }
+  .info-tbl { width:100%; border-collapse:collapse; font-size:12px; margin-top:4px; }
+  .info-tbl th { text-align:left; color:var(--text2); font-size:10px; text-transform:uppercase;
+                 letter-spacing:1px; padding:4px 6px; border-bottom:1px solid var(--border); }
+  .info-tbl td { padding:5px 6px; border-bottom:1px solid var(--border); color:var(--text); }
+  .info-diagram { background:var(--bg3); border-radius:6px; padding:10px 12px; margin-top:6px; }
+  .diag-row { display:flex; align-items:baseline; gap:8px; padding:3px 0;
+              font-size:12px; color:var(--text); }
+  .diag-dot { font-size:14px; min-width:18px; text-align:center; }
+  .info-steps { padding-left:18px; font-size:12px; color:var(--text); line-height:2; }
+
+  /* ── bussola principale (overlay sulla mappa) ── */
+  #main-compass {
+    position: absolute;
+    top: 12px; right: 12px;
+    z-index: 800;
+    background: rgba(8,16,26,.88);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    backdrop-filter: blur(6px);
+    min-width: 148px;
+  }
+  #compass-sat-name {
+    font-size: 11px;
+    color: var(--text2);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+  }
+  #compass-readout {
+    display: flex;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text2);
+  }
+  #compass-readout b { color: var(--accent); }
+  #compass-needle-g {
+    transform-origin: 70px 70px;
+    transition: transform .5s cubic-bezier(.4,0,.2,1);
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div style="font-size:30px">🛰</div>
+  <div class="spin"></div>
+  <p id="loadmsg" style="color:var(--text2);font-size:13px">Avvio...</p>
+</div>
+
+<div id="app">
+  <header id="topbar">
+    <div class="logo"><span>🛰</span>FIND SAT</div>
+    <button id="loc-btn" onclick="openSettings()">
+      <div class="dot"></div>
+      <span id="loc-txt">localizzazione...</span>
+    </button>
+    <div id="tleinfo">TLE: —</div>
+    <button id="loc-btn" style="margin-left:auto" onclick="openInfo()">? Info</button>
+    <button id="loc-btn" onclick="openSettings()">⚙ Impostazioni</button>
+    <div id="clock">—</div>
+  </header>
+
+  <aside id="sidebar">
+    <div class="panel-hdr">Satelliti tracciati</div>
+    <div id="sat-list"></div>
+    <div id="passes-panel">
+      <div id="passes-hdr" onclick="togglePasses()">
+        <span>Prossimi passaggi (24h)</span><span id="ptoggle">▲</span>
+      </div>
+      <div id="passes-list"></div>
+    </div>
+  </aside>
+
+  <div id="map"></div>
+</div>
+
+<!-- settings modal -->
+<div id="overlay">
+  <div id="modal">
+    <h2>⚙ Impostazioni posizione</h2>
+    <div class="fld"><label>Latitudine</label>
+      <input type="number" id="i-lat" step="0.0001" min="-90" max="90"></div>
+    <div class="fld"><label>Longitudine</label>
+      <input type="number" id="i-lon" step="0.0001" min="-180" max="180"></div>
+    <div class="fld"><label>Altitudine (m)</label>
+      <input type="number" id="i-alt" step="1" min="0" max="5000"></div>
+    <div class="fld">
+      <label>Elevazione minima (°) — soglia ricezione radio</label>
+      <div class="rrow">
+        <input type="range" id="i-elev" min="0" max="45" step="1"
+               oninput="document.getElementById('elev-rv').textContent=this.value+'°'">
+        <span class="rv" id="elev-rv">10°</span>
+      </div>
+    </div>
+    <div class="mbtns">
+      <button onclick="closeSettings()">Annulla</button>
+      <button class="ok" onclick="applySettings()">Salva</button>
+    </div>
+  </div>
+</div>
+
+<!-- info modal -->
+<div id="info-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:9100;align-items:flex-start;justify-content:center;overflow-y:auto;padding:30px 16px;">
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:26px;width:560px;max-width:98vw;margin:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+      <h2 style="font-size:15px;color:var(--accent);letter-spacing:1px">Come funziona Find Satellite</h2>
+      <button onclick="closeInfo()" style="background:none;border:none;color:var(--text2);font-size:18px;cursor:pointer;line-height:1">✕</button>
+    </div>
+
+    <section class="info-sec">
+      <h3>A cosa serve</h3>
+      <p>Ti mostra in tempo reale dove si trovano i satelliti che trasmettono segnali radio ricevibili con un'antenna e un ricevitore SDR (Software Defined Radio). Puoi sapere <b>quando un satellite passa sopra di te</b> e su <b>quale frequenza sintonizzarti</b> per catturare le sue trasmissioni.</p>
+    </section>
+
+    <section class="info-sec">
+      <h3>Satelliti tracciati</h3>
+      <table class="info-tbl">
+        <tr><th>Satellite</th><th>Frequenza</th><th>Cosa trasmette</th></tr>
+        <tr><td>🛸 ISS</td><td style="color:var(--accent)">145.800 MHz</td><td>Voce FM, SSTV (foto), APRS (telemetria)</td></tr>
+        <tr><td>🌤 NOAA-15</td><td style="color:var(--accent)">137.620 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
+        <tr><td>🌤 NOAA-18</td><td style="color:var(--accent)">137.9125 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
+        <tr><td>🌤 NOAA-19</td><td style="color:var(--accent)">137.100 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
+        <tr><td>🛰 METEOR-M2-3</td><td style="color:var(--accent)">137.900 MHz</td><td>Immagini meteo LRPT a colori (qualità superiore)</td></tr>
+      </table>
+    </section>
+
+    <section class="info-sec">
+      <h3>Elevazione — quanto è in alto</h3>
+      <p>È l'angolo verticale tra l'orizzonte e il satellite.</p>
+      <div class="info-diagram">
+        <div class="diag-row">
+          <span class="diag-dot" style="color:var(--c-now)">●</span>
+          <span><b>90°</b> — esattamente sopra la tua testa (zenith). Ricezione perfetta.</span>
+        </div>
+        <div class="diag-row">
+          <span class="diag-dot" style="color:var(--c-soon)">●</span>
+          <span><b>30–60°</b> — buona ricezione, satellite ben visibile.</span>
+        </div>
+        <div class="diag-row">
+          <span class="diag-dot" style="color:var(--text2)">●</span>
+          <span><b>10–30°</b> — ricezione possibile ma il segnale attraversa più atmosfera.</span>
+        </div>
+        <div class="diag-row">
+          <span class="diag-dot" style="color:#444">●</span>
+          <span><b>0–10°</b> — sull'orizzonte. Difficile ricevere: edifici e alberi bloccano il segnale.</span>
+        </div>
+      </div>
+      <p style="margin-top:8px">Nelle impostazioni puoi scegliere l'<b>elevazione minima</b> sotto cui il satellite non è considerato "in vista". Il cerchio tratteggiato sulla mappa è la zona di copertura calcolata con quella soglia.</p>
+    </section>
+
+    <section class="info-sec">
+      <h3>Azimut — in quale direzione</h3>
+      <p>È la direzione orizzontale del satellite, come una bussola. Ti dice <b>dove puntare l'antenna</b>.</p>
+      <div class="info-diagram">
+        <div class="diag-row"><span class="diag-dot">↑</span><span><b>0°</b> = Nord</span></div>
+        <div class="diag-row"><span class="diag-dot">→</span><span><b>90°</b> = Est</span></div>
+        <div class="diag-row"><span class="diag-dot">↓</span><span><b>180°</b> = Sud</span></div>
+        <div class="diag-row"><span class="diag-dot">←</span><span><b>270°</b> = Ovest</span></div>
+      </div>
+    </section>
+
+    <section class="info-sec">
+      <h3>Colori sulla mappa</h3>
+      <div class="info-diagram">
+        <div class="diag-row"><span class="diag-dot" style="color:var(--c-now)">●</span><span><b style="color:var(--c-now)">Verde</b> — satellite IN VISTA adesso. Accendi l'SDR e sintonizzati.</span></div>
+        <div class="diag-row"><span class="diag-dot" style="color:var(--c-soon)">●</span><span><b style="color:var(--c-soon)">Giallo</b> — passaggio entro 2 ore. Prepara antenna e software.</span></div>
+        <div class="diag-row"><span class="diag-dot" style="color:var(--c-idle)">●</span><span><b>Bianco</b> — nessun passaggio imminente, satellite lontano.</span></div>
+      </div>
+    </section>
+
+    <section class="info-sec">
+      <h3>Come usarlo in pratica</h3>
+      <ol class="info-steps">
+        <li>Guarda il pannello a sinistra o la lista passaggi in basso → trova il prossimo satellite giallo.</li>
+        <li>All'orario indicato, sintonizza il tuo SDR sulla frequenza del satellite.</li>
+        <li>Quando il satellite diventa <b style="color:var(--c-now)">verde</b> sei nella finestra di ricezione.</li>
+        <li>Registra il segnale audio (WAV) durante tutto il passaggio.</li>
+        <li>Decodifica le immagini con <b>WXtoImg</b> (NOAA APT), <b>SatDump</b> (METEOR LRPT) o <b>MMSSTV</b> (ISS SSTV).</li>
+      </ol>
+    </section>
+
+    <div class="mbtns" style="margin-top:18px"><button class="ok" onclick="closeInfo()">Chiudi</button></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//  DEFAULT VIEW — logged to console so you can read & hardcode it
+// ═══════════════════════════════════════════════
+const DEFAULT_VIEW = {
+  // Mappa FISSA — Europa al centro, Giappone visibile a destra, Brasile che sbuca a sinistra
+  // Centrata sul Mediterraneo orientale per bilanciare Est/Ovest
+  lat:  38,   // latitudine: fascia mediterraneo
+  lon:  22,   // longitudine: Grecia/Turchia → bilancia Brasile(-35°) ↔ Giappone(140°)
+  zoom: 3,    // zoom 3 mostra ~220° di longitudine: Brasile est ↔ Giappone ovest
+};
+console.log('[FindSat] Default view (FISSA) →', JSON.stringify(DEFAULT_VIEW));
+// Per cambiarlo: modifica DEFAULT_VIEW.lat, DEFAULT_VIEW.lon, DEFAULT_VIEW.zoom
+// oppure clicca sulla mappa per impostare la tua posizione.
+
+// ═══════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════
+let userLat = 41.9028;   // Roma, Italia
+let userLon = 12.4964;
+let userAlt = 0;        // metres
+let minEl   = 10;       // degrees
+
+// Thresholds for satellite colouring
+const THRESH_NOW  = 0;        // elevation >= minEl right now → GREEN
+const THRESH_SOON = 2 * 60;   // next pass within 2 hours (minutes) → YELLOW
+
+let satellites  = [];
+let passes      = [];
+let map, userMarker;
+let satMarkers  = {};
+let satTracks   = {};
+let satVisCirc  = {};
+let selectedId  = null;
+let passesOpen  = true;
+
+// ═══════════════════════════════════════════════
+//  LUCIDE ICONS — precarica SVG statici via fetch
+// ═══════════════════════════════════════════════
+const ICON_NAMES = ['rocket','cloud-sun-rain','radio-tower','chevron-up','satellite-dish','satellite'];
+const _icons = {};
+
+async function preloadIcons() {
+  await Promise.all(ICON_NAMES.map(async name => {
+    try {
+      const r = await fetch(`https://unpkg.com/lucide-static@0.414.0/icons/${name}.svg`);
+      _icons[name] = await r.text();
+    } catch(e) { console.warn('Icon failed:', name); _icons[name] = ''; }
+  }));
+}
+
+// Ritorna SVG string con dimensione e colore override
+function lsvg(name, sz = 20, color = 'currentColor') {
+  let svg = _icons[name];
+  if (!svg) return `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke="${color}" fill="none" stroke-width="2"/></svg>`;
+  // Imposta dimensioni e colore stroke
+  svg = svg
+    .replace(/width="[^"]*"/, `width="${sz}"`)
+    .replace(/height="[^"]*"/, `height="${sz}"`);
+  // Gli SVG lucide-static usano currentColor come stroke — lo sovrascriviamo
+  if (color !== 'currentColor') {
+    svg = svg.replace(/stroke="currentColor"/g, `stroke="${color}"`);
+  }
+  return svg;
+}
+
+// ═══════════════════════════════════════════════
+//  SATELLITE CONFIG — Lucide icon keys
+// ═══════════════════════════════════════════════
+// Map norad → lucide icon name (already set in SATELLITES but accessed here)
+function satLucideKey(sat) {
+  if (sat.type === 'iss')     return 'rocket';
+  if (sat.type === 'weather') return 'cloud-sun-rain';
+  return 'satellite';
+}
+
+// ═══════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════
+async function init() {
+  setMsg('Caricamento icone...');
+  await preloadIcons();
+  setMsg('Inizializzazione mappa...');
+  initMap();
+  buildCompass();
+  setMsg('Rilevamento posizione GPS...');
+  await locateUser();
+  setMsg('Download dati TLE da Celestrak...');
+  await loadSatellites();
+  setMsg('Calcolo orbite...');
+  renderCards();
+  updatePositions();
+  // Load background sats quietly in parallel
+  loadBgSats().catch(() => {});
+
+  document.getElementById('passes-list').innerHTML =
+    '<div style="padding:10px 8px;color:var(--text2);font-size:12px">⏳ Calcolo passaggi in corso...</div>';
+  document.getElementById('loading').style.display = 'none';
+
+  setTimeout(() => { computePasses(); renderPasses(); }, 50);
+
+  setInterval(updatePositions, 2000);
+  setInterval(updateClock,     1000);
+  setInterval(() => { computePasses(); renderPasses(); }, 5 * 60 * 1000);
+  updateClock();
+}
+
+function setMsg(t) { document.getElementById('loadmsg').textContent = t; }
+
+// ═══════════════════════════════════════════════
+//  MAP
+// ═══════════════════════════════════════════════
+function initMap() {
+  map = L.map('map', {
+    zoomControl:        true,
+    attributionControl: false,
+    doubleClickZoom:    false,  // evita zoom accidentale
+  }).setView([DEFAULT_VIEW.lat, DEFAULT_VIEW.lon], DEFAULT_VIEW.zoom);
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19, subdomains:'abcd'
+  }).addTo(map);
+
+  // Nessun click per spostare posizione — solo tramite impostazioni o GPS
+  placeUser();
+}
+
+function placeUser() {
+  if (userMarker) map.removeLayer(userMarker);
+  const html = `<div class="user-icon" style="color:var(--accent)">${lsvg('radio-tower', 22)}</div>`;
+  const icon = L.divIcon({ html, className:'', iconSize:[22,22], iconAnchor:[11,22] });
+  userMarker = L.marker([userLat, userLon], { icon, zIndexOffset:1000 })
+    .addTo(map)
+    .bindTooltip('La tua posizione', { className:'sat-tooltip' });
+}
+
+// ═══════════════════════════════════════════════
+//  GEOLOCATION
+// ═══════════════════════════════════════════════
+function locateUser() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve();
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        userLat = +pos.coords.latitude.toFixed(5);
+        userLon = +pos.coords.longitude.toFixed(5);
+        userAlt = +(pos.coords.altitude || 0).toFixed(0);
+        placeUser();
+        // NON spostiamo la vista — la mappa rimane fissa sulla fascia Europa/Giappone/Brasile
+        updateLocDisplay();
+        console.log('[FindSat] GPS trovato:', userLat, userLon, 'alt:', userAlt, 'm');
+        resolve();
+      },
+      () => { updateLocDisplay(); resolve(); },
+      { timeout: 6000 }
+    );
+  });
+}
+
+function updateLocDisplay() {
+  const ns = userLat >= 0 ? 'N' : 'S';
+  const ew = userLon >= 0 ? 'E' : 'W';
+  document.getElementById('loc-txt').textContent =
+    `${Math.abs(userLat).toFixed(3)}°${ns}  ${Math.abs(userLon).toFixed(3)}°${ew}`;
+}
+
+// ═══════════════════════════════════════════════
+//  LOAD SATELLITES
+// ═══════════════════════════════════════════════
+async function loadSatellites() {
+  const res = await fetch('/api/satellites');
+  const data = await res.json();
+  if (data.fetchedAt) {
+    document.getElementById('tleinfo').textContent =
+      'TLE: ' + new Date(data.fetchedAt).toLocaleTimeString('it-IT');
+  }
+  satellites = (data.satellites || []).map(s => {
+    if (!s.tle1 || !s.tle2) { console.warn('No TLE for', s.name); return null; }
+    try {
+      const satrec = satellite.twoline2satrec(s.tle1, s.tle2);
+      console.log('[FindSat] Satellite caricato:', s.name, '| TLE1:', s.tle1);
+      return { ...s, satrec };
+    } catch(e) { console.warn('TLE parse error', s.name, e); return null; }
+  }).filter(Boolean);
+  console.log('[FindSat] Satelliti caricati:', satellites.length);
+}
+
+// ═══════════════════════════════════════════════
+//  ORBITAL MATH
+// ═══════════════════════════════════════════════
+function getSatPos(satrec, date) {
+  const pv = satellite.propagate(satrec, date);
+  if (!pv || !pv.position) return null;
+  const gmst = satellite.gstime(date);
+  const gd = satellite.eciToGeodetic(pv.position, gmst);
+  return {
+    lat: satellite.radiansToDegrees(gd.latitude),
+    lon: satellite.radiansToDegrees(gd.longitude),
+    alt: gd.height,
+  };
+}
+
+function getLook(satrec, date) {
+  const pv = satellite.propagate(satrec, date);
+  if (!pv || !pv.position) return null;
+  const gmst = satellite.gstime(date);
+  const ecf = satellite.eciToEcf(pv.position, gmst);
+  const obs = {
+    longitude: satellite.degreesToRadians(userLon),
+    latitude:  satellite.degreesToRadians(userLat),
+    height:    userAlt / 1000,
+  };
+  const la = satellite.ecfToLookAngles(obs, ecf);
+  return {
+    elevation: satellite.radiansToDegrees(la.elevation),
+    azimuth:   satellite.radiansToDegrees(la.azimuth),
+    range:     la.rangeSat,
+  };
+}
+
+// Ground range radius (km) for visibility at given min elevation
+function visRadius(altKm, elDeg) {
+  const R = 6371;
+  const e = elDeg * Math.PI / 180;
+  const rho = Math.acos(R / (R + altKm) * Math.cos(e)) - e;
+  return R * rho;
+}
+
+// Ground track segments (handles antimeridian splits)
+// Direzione di viaggio del satellite (bearing dal pos attuale a pos+20s)
+function satHeading(satrec, date) {
+  const p1 = getSatPos(satrec, date);
+  const p2 = getSatPos(satrec, new Date(date.getTime() + 20000));
+  if (!p1 || !p2) return 0;
+  const dL = (p2.lon - p1.lon) * Math.PI / 180;
+  const f1 = p1.lat * Math.PI / 180, f2 = p2.lat * Math.PI / 180;
+  const y = Math.sin(dL) * Math.cos(f2);
+  const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dL);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function groundTrack(satrec, startDate, mins, stepSec) {
+  const segs = [[]]; let prev = null;
+  for (let t = 0; t <= mins * 60; t += stepSec) {
+    const pos = getSatPos(satrec, new Date(startDate.getTime() + t * 1000));
+    if (!pos) continue;
+    if (prev !== null && Math.abs(pos.lon - prev) > 180) segs.push([]);
+    segs[segs.length - 1].push([pos.lat, pos.lon]);
+    prev = pos.lon;
+  }
+  return segs;
+}
+
+// ═══════════════════════════════════════════════
+//  SATELLITE STATE → colour
+//  'now'  = overhead (green)
+//  'soon' = next pass within THRESH_SOON minutes (yellow)
+//  'idle' = all other (white)
+// ═══════════════════════════════════════════════
+function satState(elev, nextPassMins) {
+  if (elev >= minEl) return 'now';
+  if (nextPassMins !== null && nextPassMins <= THRESH_SOON) return 'soon';
+  return 'idle';
+}
+
+function stateColor(state) {
+  if (state === 'now')  return 'var(--c-now)';
+  if (state === 'soon') return 'var(--c-soon)';
+  return 'var(--c-idle)';
+}
+
+// ═══════════════════════════════════════════════
+//  REAL-TIME UPDATE
+// ═══════════════════════════════════════════════
+function updatePositions() {
+  const now = new Date();
+
+  satellites.forEach(sat => {
+    const pos  = getSatPos(sat.satrec, now);
+    if (!pos) return;
+    const la   = getLook(sat.satrec, now);
+    const elev = la ? la.elevation : -90;
+
+    // Next pass time (in minutes) for this satellite
+    const nextP = passes.find(p => p.sat.norad === sat.norad && p.end > now);
+    const nextMin = nextP ? Math.max(0, (nextP.start - now) / 60000) : null;
+    const state = satState(elev, nextMin);
+    const color = stateColor(state);
+
+    // ── Marker con icona Lucide ruotata per direzione di viaggio ────────────
+    const heading = satHeading(sat.satrec, now);
+    const iconKey  = satLucideKey(sat);
+    const iconHtml = `<div class="saticon" id="si-${sat.norad}" style="color:${color};transform:rotate(${heading.toFixed(0)}deg)">${lsvg(iconKey, 22)}</div>`;
+
+    if (!satMarkers[sat.norad]) {
+      const lIcon = L.divIcon({ html: iconHtml, className:'', iconSize:[22,22], iconAnchor:[11,11] });
+      satMarkers[sat.norad] = L.marker([pos.lat, pos.lon], { icon: lIcon, zIndexOffset:500 })
+        .addTo(map)
+        .bindTooltip('', { className:'sat-tooltip', direction:'right' })
+        .on('click', () => selectSat(sat.norad));
+    } else {
+      satMarkers[sat.norad].setLatLng([pos.lat, pos.lon]);
+      // Aggiorna colore + rotazione senza ricreare il marker
+      const si = document.getElementById(`si-${sat.norad}`);
+      if (si) {
+        si.style.color = color;
+        si.style.transform = `rotate(${heading.toFixed(0)}deg)`;
+        si.style.filter = state === 'now'  ? `drop-shadow(0 0 6px ${color})` :
+                          state === 'soon' ? `drop-shadow(0 0 4px ${color})` : 'none';
+        si.classList.toggle('anim', state === 'now');
+      }
+    }
+    // Tooltip
+    const stateLabel = state === 'now' ? ' — IN VISTA' : '';
+    satMarkers[sat.norad].setTooltipContent(
+      `<b style="color:${color}">${sat.name}${stateLabel}</b><br>` +
+      `${sat.freq}<br>` +
+      `Elevazione: <b>${elev.toFixed(1)}°</b>  Heading: ${heading.toFixed(0)}°<br>` +
+      `Altitudine: ${pos.alt.toFixed(0)} km`
+    );
+
+    // ── Ground track ────────────────────────────
+    if (satTracks[sat.norad]) {
+      satTracks[sat.norad].forEach(l => map.removeLayer(l));
+    }
+    const trackColor = color;
+    const segs = groundTrack(sat.satrec, now, 95, 30);
+    satTracks[sat.norad] = segs
+      .filter(s => s.length > 1)
+      .map(s => L.polyline(s, { color: trackColor, weight: state==='now'?2.5:1.5, opacity: state==='now'?0.75:0.4 }).addTo(map));
+
+    // ── Visibility circle ───────────────────────
+    if (satVisCirc[sat.norad]) { map.removeLayer(satVisCirc[sat.norad]); delete satVisCirc[sat.norad]; }
+    if (state === 'now' || elev > -10) {
+      const rKm = visRadius(pos.alt, minEl);
+      satVisCirc[sat.norad] = L.circle([pos.lat, pos.lon], {
+        radius: rKm * 1000,
+        color: color,
+        fillColor: color,
+        fillOpacity: state === 'now' ? 0.07 : 0.02,
+        weight: state === 'now' ? 1.5 : 0.7,
+        dashArray: state === 'now' ? null : '5 4',
+      }).addTo(map);
+    }
+
+    // ── Card update ─────────────────────────────
+    updateCard(sat, elev, la, state, nextMin);
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  SIDEBAR CARDS
+// ═══════════════════════════════════════════════
+function renderCards() {
+  const c = document.getElementById('sat-list');
+  c.innerHTML = '';
+  satellites.forEach(sat => {
+    const d = document.createElement('div');
+    d.className = 'sat-card state-idle';
+    d.id = `card-${sat.norad}`;
+    d.innerHTML = `
+      <div class="sat-stripe" id="stripe-${sat.norad}"></div>
+      <div class="sat-name">
+        ${sat.icon} ${sat.name}
+        <span class="badge-now">IN VISTA</span>
+      </div>
+      <div class="sat-freq" id="freq-${sat.norad}" style="color:var(--c-idle)">${sat.freq}</div>
+      <div class="sat-row">
+        <div class="elev-lbl">El: <b id="el-${sat.norad}">—</b>°&nbsp; Az: <b id="az-${sat.norad}">—</b>°</div>
+        <div class="np" id="np-${sat.norad}">calcolo...</div>
+      </div>
+      <div style="font-size:10px;color:var(--text2);margin-top:3px">${sat.mode}</div>
+    `;
+    d.onclick = () => selectSat(sat.norad);
+    c.appendChild(d);
+  });
+}
+
+function updateCard(sat, elev, la, state, nextMin) {
+  const card = document.getElementById(`card-${sat.norad}`);
+  if (!card) return;
+
+  card.className = `sat-card state-${state}${selectedId===sat.norad?' selected':''}`;
+
+  const freqEl = document.getElementById(`freq-${sat.norad}`);
+  if (freqEl) freqEl.style.color = stateColor(state);
+
+  const elEl = document.getElementById(`el-${sat.norad}`);
+  const azEl = document.getElementById(`az-${sat.norad}`);
+  if (elEl) elEl.textContent = elev.toFixed(1);
+  if (azEl && la) azEl.textContent = la.azimuth.toFixed(0);
+
+  // Aggiorna bussola principale se questo satellite è selezionato
+  if (selectedId === sat.norad && la) {
+    updateMainCompass(sat, la, elev, state);
+  }
+
+  const npEl = document.getElementById(`np-${sat.norad}`);
+  if (npEl) {
+    if (state === 'now') {
+      npEl.innerHTML = `<span style="color:var(--c-now);font-weight:700">● OVERHEAD</span>`;
+    } else if (nextMin !== null) {
+      const m = Math.round(nextMin);
+      if (m < 60) {
+        npEl.innerHTML = `<span style="color:var(--c-soon)">in ${m}m</span>`;
+      } else {
+        npEl.innerHTML = `in ${Math.floor(m/60)}h ${m%60}m`;
+      }
+    } else {
+      npEl.innerHTML = `<span style="color:var(--text2)">no pass 24h</span>`;
+    }
+  }
+}
+
+function selectSat(norad) {
+  selectedId = norad;
+  document.querySelectorAll('.sat-card').forEach(c => c.classList.remove('selected'));
+  const card = document.getElementById(`card-${norad}`);
+  if (card) card.classList.add('selected');
+  const sat = satellites.find(s => s.norad === norad);
+  if (sat) {
+    const pos = getSatPos(sat.satrec, new Date());
+    if (pos) map.flyTo([pos.lat, pos.lon], 4, { duration:1.2 });
+  }
+}
+
+// ═══════════════════════════════════════════════
+//  PASS PREDICTIONS
+// ═══════════════════════════════════════════════
+function computePasses() {
+  passes = [];
+  const now = new Date();
+  const end = now.getTime() + 24 * 3600 * 1000;
+  const step = 30 * 1000;
+
+  satellites.forEach(sat => {
+    let inPass = false, passStart, maxEl = 0, maxElTime, startAz;
+    for (let t = now.getTime(); t < end; t += step) {
+      const d = new Date(t);
+      const la = getLook(sat.satrec, d);
+      if (!la) continue;
+      if (la.elevation >= minEl && !inPass) {
+        inPass = true; passStart = d; maxEl = la.elevation; maxElTime = d; startAz = la.azimuth;
+      } else if (la.elevation >= minEl && inPass) {
+        if (la.elevation > maxEl) { maxEl = la.elevation; maxElTime = d; }
+      } else if (la.elevation < minEl && inPass) {
+        passes.push({ sat, start:passStart, end:d, maxEl, maxElTime, startAz,
+                      endAz: la.azimuth, duration: Math.round((d - passStart)/1000) });
+        inPass = false;
+      }
+    }
+  });
+  passes.sort((a,b) => a.start - b.start);
+}
+
+function renderPasses() {
+  const list = document.getElementById('passes-list');
+  const now  = new Date();
+  const upcoming = passes.filter(p => p.end > now).slice(0, 30);
+
+  if (!upcoming.length) {
+    list.innerHTML = '<div style="padding:9px 8px;color:var(--text2);font-size:12px">Nessun passaggio nelle prossime 24h</div>';
+    return;
+  }
+  list.innerHTML = upcoming.map(p => {
+    const mins = Math.round((p.start - now) / 60000);
+    const when = mins <= 0  ? `<span style="color:var(--c-now)">ORA</span>` :
+                 mins < 60  ? `<span style="color:var(--c-soon)">${mins}m</span>` :
+                              `${Math.floor(mins/60)}h ${mins%60}m`;
+    const timeStr = p.start.toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
+    const dur = p.duration >= 60 ? `${Math.floor(p.duration/60)}m${p.duration%60}s` : `${p.duration}s`;
+    const ec  = p.maxEl >= 60 ? 'el-hi' : p.maxEl >= 30 ? 'el-mid' : 'el-lo';
+    const lbl = p.sat.name.replace('(ZARYA)','').replace('METEOR-M2 ','M2-').trim();
+    const col = stateColor(satState(p.maxEl >= minEl ? minEl : -1, mins));
+    return `<div class="pass-row" onclick="selectSat(${p.sat.norad})">
+      <div class="pass-sat" style="color:${col}">${p.sat.icon} ${lbl}</div>
+      <div class="pass-time">${timeStr} (${when})</div>
+      <div class="pass-el ${ec}">${p.maxEl.toFixed(0)}°</div>
+      <div class="pass-dur">${dur}</div>
+    </div>`;
+  }).join('');
+}
+
+function togglePasses() {
+  passesOpen = !passesOpen;
+  document.getElementById('passes-list').style.display = passesOpen ? '' : 'none';
+  document.getElementById('ptoggle').textContent = passesOpen ? '▲' : '▼';
+}
+
+// ═══════════════════════════════════════════════
+//  CLOCK
+// ═══════════════════════════════════════════════
+function updateClock() {
+  const n = new Date();
+  const utc = n.toUTCString().split(' ')[4];
+  document.getElementById('clock').textContent = `${n.toLocaleTimeString('it-IT')}  UTC ${utc}`;
+}
+
+// ═══════════════════════════════════════════════
+//  SETTINGS MODAL
+// ═══════════════════════════════════════════════
+function openInfo()  { document.getElementById('info-overlay').classList.add('open'); }
+function closeInfo() { document.getElementById('info-overlay').classList.remove('open'); }
+document.getElementById('info-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('info-overlay')) closeInfo();
+});
+
+function openSettings() {
+  document.getElementById('i-lat').value  = userLat;
+  document.getElementById('i-lon').value  = userLon;
+  document.getElementById('i-alt').value  = userAlt;
+  document.getElementById('i-elev').value = minEl;
+  document.getElementById('elev-rv').textContent = minEl + '°';
+  document.getElementById('overlay').classList.add('open');
+}
+function closeSettings() { document.getElementById('overlay').classList.remove('open'); }
+function applySettings() {
+  userLat = +document.getElementById('i-lat').value;
+  userLon = +document.getElementById('i-lon').value;
+  userAlt = +document.getElementById('i-alt').value;
+  minEl   = +document.getElementById('i-elev').value;
+  placeUser();
+  // La vista mappa rimane fissa — non si muove con le impostazioni
+  updateLocDisplay();
+  computePasses();
+  renderPasses();
+  updatePositions();
+  closeSettings();
+  console.log('[FindSat] Impostazioni salvate:', { lat:userLat, lon:userLon, alt:userAlt, minEl });
+}
+document.getElementById('overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('overlay')) closeSettings();
+});
+
+// ═══════════════════════════════════════════════
+//  BUSSOLA PRINCIPALE
+// ═══════════════════════════════════════════════
+function buildCompass() {
+  const cx = 70, cy = 70, outerR = 64, innerR = 44;
+
+  // Tick marks ogni 5° (minori), 15° (medi), 45° (maggiori)
+  let ticks = '';
+  for (let deg = 0; deg < 360; deg += 5) {
+    const isMaj = deg % 45 === 0;
+    const isMed = deg % 15 === 0;
+    const len = isMaj ? 11 : isMed ? 7 : 4;
+    const col = isMaj ? '#4a6080' : isMed ? '#2a4060' : '#1c2d42';
+    const wid = isMaj ? 1.5 : 0.8;
+    const rad = deg * Math.PI / 180;
+    const sin = Math.sin(rad), cos = Math.cos(rad);
+    const x1 = (cx + (outerR - len) * sin).toFixed(2);
+    const y1 = (cy - (outerR - len) * cos).toFixed(2);
+    const x2 = (cx + outerR * sin).toFixed(2);
+    const y2 = (cy - outerR * cos).toFixed(2);
+    ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${wid}"/>`;
+  }
+
+  // Etichette cardinali e intercardinali
+  const labels = [
+    [0,   'N',  '#c0d0e8', 11, 700],
+    [90,  'E',  '#7a92b0',  9, 400],
+    [180, 'S',  '#7a92b0',  9, 400],
+    [270, 'W',  '#7a92b0',  9, 400],
+    [45,  'NE', '#4a6080',  7, 400],
+    [135, 'SE', '#4a6080',  7, 400],
+    [225, 'SW', '#4a6080',  7, 400],
+    [315, 'NW', '#4a6080',  7, 400],
+  ];
+  const labelR = outerR - 18;
+  let lblSvg = '';
+  labels.forEach(([deg, txt, col, sz, wt]) => {
+    const rad = deg * Math.PI / 180;
+    const x = (cx + labelR * Math.sin(rad)).toFixed(1);
+    const y = (cy - labelR * Math.cos(rad)).toFixed(1);
+    lblSvg += `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" fill="${col}" font-size="${sz}" font-weight="${wt}" font-family="monospace">${txt}</text>`;
+  });
+
+  const svgHtml = `
+<svg id="compass-svg" viewBox="0 0 140 140" width="128" height="128" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="70" cy="70" r="66" fill="rgba(8,16,26,.5)" stroke="#1c2d42" stroke-width="1"/>
+  <circle cx="70" cy="70" r="${innerR}" fill="none" stroke="#1a2d42" stroke-width="0.5" stroke-dasharray="2 3"/>
+  ${ticks}
+  ${lblSvg}
+  <g id="compass-needle-g">
+    <polygon points="70,${cy - innerR + 4} 64,70 76,70" fill="var(--accent)" opacity=".95"/>
+    <polygon points="70,${cy + innerR - 4} 64,70 76,70" fill="#2a3f58"/>
+    <circle cx="70" cy="70" r="5" fill="#08101a" stroke="var(--accent)" stroke-width="1.5"/>
+  </g>
+</svg>`;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'main-compass';
+  wrap.innerHTML = `
+    <div id="compass-sat-name">— seleziona un satellite —</div>
+    ${svgHtml}
+    <div id="compass-readout">
+      <span>Az <b id="c-az">—</b>°</span>
+      <span>El <b id="c-el">—</b>°</span>
+    </div>`;
+  document.getElementById('map').appendChild(wrap);
+}
+
+function updateMainCompass(sat, la, elev, state) {
+  const ng    = document.getElementById('compass-needle-g');
+  const nameEl = document.getElementById('compass-sat-name');
+  const azEl  = document.getElementById('c-az');
+  const elEl  = document.getElementById('c-el');
+  if (!ng) return;
+
+  ng.style.transform = `rotate(${la.azimuth.toFixed(1)}deg)`;
+
+  const color = state === 'now'  ? 'var(--c-now)'  :
+                state === 'soon' ? 'var(--c-soon)' : 'var(--accent)';
+  const northPoly = ng.querySelector('polygon');
+  if (northPoly) northPoly.setAttribute('fill', color);
+  const hub = ng.querySelector('circle');
+  if (hub) hub.setAttribute('stroke', color);
+
+  if (nameEl) { nameEl.textContent = sat.name; nameEl.style.color = color; }
+  if (azEl)   azEl.textContent = la.azimuth.toFixed(0);
+  if (elEl) {
+    elEl.textContent = elev.toFixed(1);
+    elEl.parentElement.style.color = elev < 0 ? 'var(--text2)' : color;
+  }
+}
+
+// ═══════════════════════════════════════════════
+//  BACKGROUND SATELLITES (visual group, grigio, solo icona)
+// ═══════════════════════════════════════════════
+let bgSats = [];      // [{name, norad, satrec}]
+let bgMarkers = {};   // norad → L.marker
+
+async function loadBgSats() {
+  const res = await fetch('/api/background');
+  const data = await res.json();
+  bgSats = (data.satellites || []).map(s => {
+    try {
+      return { name: s.name, norad: s.norad, satrec: satellite.twoline2satrec(s.tle1, s.tle2) };
+    } catch { return null; }
+  }).filter(Boolean);
+  console.log('[FindSat] Background sats:', bgSats.length);
+  updateBgSats();
+  setInterval(updateBgSats, 10000);
+}
+
+function updateBgSats() {
+  const now = new Date();
+  const dishHtml = lsvg('satellite-dish', 14);
+  bgSats.forEach(sat => {
+    const pos = getSatPos(sat.satrec, now);
+    if (!pos) return;
+    if (!bgMarkers[sat.norad]) {
+      const icon = L.divIcon({
+        html: `<div style="color:#4a6080;opacity:.7">${dishHtml}</div>`,
+        className:'', iconSize:[14,14], iconAnchor:[7,7],
+      });
+      bgMarkers[sat.norad] = L.marker([pos.lat, pos.lon], { icon, zIndexOffset:100 })
+        .addTo(map)
+        .bindTooltip(sat.name, { className:'sat-tooltip', direction:'top' });
+    } else {
+      bgMarkers[sat.norad].setLatLng([pos.lat, pos.lon]);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════
+init().catch(err => {
+  document.getElementById('loadmsg').textContent = 'Errore: ' + err.message;
+  console.error(err);
+});
+</script>
+</body>
+</html>
