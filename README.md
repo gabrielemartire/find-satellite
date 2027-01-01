@@ -46,8 +46,6 @@ npm start
 Vedrai in console:
 ```
 🛰  Find Satellite → http://localhost:3000
-[TLE] Fetching from Celestrak...
-[TLE] OK: ISS (ZARYA) ...
 ```
 
 ### Apri l'interfaccia
@@ -60,8 +58,14 @@ Vai sul browser a → **http://localhost:3000**
 - **Porta 3000**: è fissa in `server.js` (`const PORT = 3000`). Se all'avvio vedi
   `EADDRINUSE`, un altro programma la sta già usando: chiudilo oppure cambia il valore.
 - **Serve internet** anche nel browser: la mappa (Leaflet) e il calcolo delle orbite
-  (satellite.js) vengono caricati da CDN, e il server scarica i TLE da Celestrak.
-- **Nessun database né build**: basta Node, tutto il frontend è in `public/index.html`.
+  (satellite.js) vengono caricati da CDN, e il browser scarica i TLE da Celestrak.
+- **Nessun database né build**: il sito è tutto statico in `public/`. Node serve solo
+  per provarlo in locale; qualsiasi server di file statici va bene.
+
+### Online su GitHub Pages
+Ad ogni push su `main` il workflow `.github/workflows/pages.yml` pubblica la cartella
+`public/` su GitHub Pages. Va attivato una volta sola: **Settings → Pages → Source:
+GitHub Actions**.
 
 Al primo avvio:
 1. Clicca **⚙ Impostazioni** in alto a destra.
@@ -74,9 +78,9 @@ Al primo avvio:
 ## ⚙ Come funziona l'app
 
 ### Architettura in due righe
-- **Backend (`server.js`)**: server Node/Express che ogni 2 ore scarica da [Celestrak](https://celestrak.org) i **TLE** (Two-Line Elements: i parametri orbitali ufficiali di ogni satellite) in formato JSON e li riconverte nel formato testuale standard. Espone due API:
-  - `GET /api/satellites` → la lista dei 5 satelliti tracciati con i loro TLE aggiornati.
-  - `GET /api/background` → ~100 satelliti "visibili" extra usati solo come scenografia di sfondo sulla mappa.
+- **Dati orbitali (`public/celestrak.js`)**: il browser scarica direttamente da [Celestrak](https://celestrak.org) i **TLE** (Two-Line Elements: i parametri orbitali ufficiali di ogni satellite) in formato JSON, li riconverte nel formato testuale standard e li salva in `localStorage` per 2 ore (se Celestrak non risponde usa l'ultimo dato salvato). Scarica due cose:
+  - i 5 satelliti tracciati con i loro TLE aggiornati;
+  - ~100 satelliti "visibili" extra, usati solo come scenografia di sfondo sulla mappa.
 - **Frontend (`public/index.html`)**: pagina singola che usa **Leaflet** (mappa) + **satellite.js** (propagazione orbitale SGP4) per calcolare in browser, ogni secondo, la posizione di ciascun satellite, l'elevazione e l'azimut rispetto a te, e i prossimi passaggi nelle prossime 24h.
 
 ### Cosa vedi sullo schermo
@@ -235,10 +239,13 @@ Scenario: domani mattina passa NOAA-19 sopra di te.
 
 ```
 find-satellite/
-├── server.js              # Backend Express + fetch TLE da Celestrak
+├── server.js              # Server locale opzionale (solo file statici)
 ├── package.json
+├── .github/workflows/
+│   └── pages.yml          # Pubblicazione su GitHub Pages
 ├── public/
-│   └── index.html         # Frontend single-page (Leaflet + satellite.js)
+│   ├── index.html         # Frontend single-page (Leaflet + satellite.js)
+│   └── celestrak.js       # Download TLE da Celestrak + cache
 └── README.md
 ```
 
@@ -247,7 +254,7 @@ find-satellite/
 ## 📜 Licenza & crediti
 
 - Dati orbitali: **[Celestrak](https://celestrak.org)** (CC BY 4.0)
-- Mappe: **OpenStreetMap** contributors
+- Mappe: **Esri** (World Dark Gray Canvas)
 - Librerie JS: Leaflet, satellite.js (entrambe MIT)
 
 Buona ricezione, e che il prossimo passaggio sia a 80° di elevazione. 🛰📸

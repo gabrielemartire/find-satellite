@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.3/satellite.min.js"></script>
+<script src="celestrak.js"></script>
 <!-- Lucide: usiamo i file SVG statici via fetch, nessuna dipendenza JS -->
 
 <style>
@@ -477,12 +478,17 @@ function setMsg(t) { document.getElementById('loadmsg').textContent = t; }
 function initMap() {
   map = L.map('map', {
     zoomControl:        true,
-    attributionControl: false,
+    attributionControl: true,
     doubleClickZoom:    false,  // evita zoom accidentale
   }).setView([DEFAULT_VIEW.lat, DEFAULT_VIEW.lon], DEFAULT_VIEW.zoom);
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19, subdomains:'abcd'
+  // Esri Dark Gray: nessuna API key richiesta (CARTO ora la richiede)
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
+  L.tileLayer(`${ESRI}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
+    maxZoom: 16, attribution: 'Tiles &copy; Esri'
+  }).addTo(map);
+  L.tileLayer(`${ESRI}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
+    maxZoom: 16
   }).addTo(map);
 
   // Nessun click per spostare posizione — solo tramite impostazioni o GPS
@@ -532,8 +538,7 @@ function updateLocDisplay() {
 //  LOAD SATELLITES
 // ═══════════════════════════════════════════════
 async function loadSatellites() {
-  const res = await fetch('/api/satellites');
-  const data = await res.json();
+  const data = await fetchSatellites();
   if (data.fetchedAt) {
     document.getElementById('tleinfo').textContent =
       'TLE: ' + new Date(data.fetchedAt).toLocaleTimeString('it-IT');
@@ -995,8 +1000,7 @@ let bgSats = [];      // [{name, norad, satrec}]
 let bgMarkers = {};   // norad → L.marker
 
 async function loadBgSats() {
-  const res = await fetch('/api/background');
-  const data = await res.json();
+  const data = await fetchBackground();
   bgSats = (data.satellites || []).map(s => {
     try {
       return { name: s.name, norad: s.norad, satrec: satellite.twoline2satrec(s.tle1, s.tle2) };
