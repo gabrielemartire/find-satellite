@@ -2,7 +2,13 @@
 
 Tracker satellitare in tempo reale per chi vuole **ricevere immagini meteo e trasmissioni radio dallo spazio** con un'antenna fatta in casa e un ricevitore SDR.
 
-Mostra su mappa dove si trovano in questo momento la **ISS** e i satelliti meteo **NOAA-15 / 18 / 19** e **METEOR-M2-3**, ti dice quando passeranno sopra di te, su che frequenza sintonizzarti e dove puntare l'antenna.
+Mostra su mappa dove si trovano in questo momento la **ISS** e i satelliti meteo **METEOR-M2-3 / M2-4**, ti dice quando passeranno sopra di te, su che frequenza sintonizzarti e dove puntare l'antenna.
+
+Dentro l'app trovi:
+- **📘 Guida**: manuale a schede che si apre alla prima visita. Spiega il progetto, cosa si riceve oggi, la lista della spesa da spuntare, come costruire una **Yagi** (con calcolatore delle misure e montaggio animato passo passo) o una **V-dipole**, quale software installare su Windows/macOS/Linux e come fare la prima ricezione.
+- **🎯 Punta antenna**: guida in tempo reale durante un passaggio. Mappa del cielo con il percorso, conto alla rovescia, istruzioni a parole ("gira verso Sud-Est, alza a 30°") e, sul telefono, bussola e inclinazione per dirti se l'antenna è allineata. C'è una simulazione 20× per allenarsi.
+
+> ⚠️ **I NOAA-15, 18 e 19 sono stati dismessi nell'estate 2025** e non trasmettono più immagini APT. L'app li mostra in grigio come "dismessi"; le immagini meteo oggi si ricevono dai METEOR (LRPT, 137,9 MHz).
 
 **Avvio rapido:**
 
@@ -120,10 +126,9 @@ L'app **non riceve nulla**: ti dice **quando e dove** ricevere. Per catturare ef
 | Satellite | Frequenza | Cosa trasmette |
 |---|---|---|
 | 🛸 **ISS** | 145.800 MHz (FM) | Voce, **SSTV** (foto astronauti), APRS |
-| 🌤 **NOAA-15** | 137.620 MHz (FM-WIDE) | **APT** — foto meteo B/N |
-| 🌤 **NOAA-18** | 137.9125 MHz (FM-WIDE) | **APT** — foto meteo B/N |
-| 🌤 **NOAA-19** | 137.100 MHz (FM-WIDE) | **APT** — foto meteo B/N |
 | 🛰 **METEOR-M2-3** | 137.900 MHz (QPSK) | **LRPT** — foto meteo a colori HD |
+| 🛰 **METEOR-M2-4** | 137.900 MHz, a volte 137.100 (QPSK) | **LRPT** — foto meteo a colori HD |
+| ~~NOAA-15 / 18 / 19~~ | ~~137.1–137.9 MHz~~ | Dismessi nel 2025, non trasmettono più |
 
 ---
 
@@ -201,7 +206,9 @@ Configurazione tipica per NOAA APT:
 
 ## 🎯 Workflow completo di una ricezione
 
-Scenario: domani mattina passa NOAA-19 sopra di te.
+> La versione aggiornata e animata di questa sezione è nella **📘 Guida** dell'app (scheda "Prima ricezione"), con SatDump per i METEOR.
+
+Scenario (storico, con un NOAA — oggi dismesso): domani mattina passa NOAA-19 sopra di te.
 
 1. **Sera prima** — Apri Find Satellite, controlla il **pannello passaggi**. Vedi che NOAA-19 passa alle 09:42 con elevazione massima 67° (ottimo!).
 2. **5 minuti prima del passaggio**:
@@ -245,7 +252,10 @@ find-satellite/
 │   └── pages.yml          # Pubblicazione su GitHub Pages
 ├── public/
 │   ├── index.html         # Frontend single-page (Leaflet + satellite.js)
-│   └── celestrak.js       # Download TLE da Celestrak + cache
+│   ├── celestrak.js       # Lista satelliti, download TLE da Celestrak + cache
+│   ├── guide.js           # 📘 Guida a schede (antenne animate, software, spesa)
+│   ├── pointing.js        # 🎯 Puntamento live (cielo, istruzioni, sensori telefono)
+│   └── guide.css          # Stile di guida e puntamento
 └── README.md
 ```
 

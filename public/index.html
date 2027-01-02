@@ -9,6 +9,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.3/satellite.min.js"></script>
 <script src="celestrak.js"></script>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script>
+<script src="pointing.js"></script>
 <!-- Lucide: usiamo i file SVG statici via fetch, nessuna dipendenza JS -->
 
 <style>
@@ -235,8 +238,9 @@
       <span id="loc-txt">localizzazione...</span>
     </button>
     <div id="tleinfo">TLE: —</div>
-    <button id="loc-btn" style="margin-left:auto" onclick="openInfo()">? Info</button>
-    <button id="loc-btn" onclick="openSettings()">⚙ Impostazioni</button>
+    <button class="top-btn hot" style="margin-left:auto" onclick="openPointing()">🎯 Punta antenna</button>
+    <button class="top-btn hot" onclick="openGuide()">📘 Guida</button>
+    <button class="top-btn" onclick="openSettings()">⚙ Impostazioni</button>
     <div id="clock">—</div>
   </header>
 
@@ -276,90 +280,6 @@
       <button onclick="closeSettings()">Annulla</button>
       <button class="ok" onclick="applySettings()">Salva</button>
     </div>
-  </div>
-</div>
-
-<!-- info modal -->
-<div id="info-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:9100;align-items:flex-start;justify-content:center;overflow-y:auto;padding:30px 16px;">
-  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:26px;width:560px;max-width:98vw;margin:auto;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-      <h2 style="font-size:15px;color:var(--accent);letter-spacing:1px">Come funziona Find Satellite</h2>
-      <button onclick="closeInfo()" style="background:none;border:none;color:var(--text2);font-size:18px;cursor:pointer;line-height:1">✕</button>
-    </div>
-
-    <section class="info-sec">
-      <h3>A cosa serve</h3>
-      <p>Ti mostra in tempo reale dove si trovano i satelliti che trasmettono segnali radio ricevibili con un'antenna e un ricevitore SDR (Software Defined Radio). Puoi sapere <b>quando un satellite passa sopra di te</b> e su <b>quale frequenza sintonizzarti</b> per catturare le sue trasmissioni.</p>
-    </section>
-
-    <section class="info-sec">
-      <h3>Satelliti tracciati</h3>
-      <table class="info-tbl">
-        <tr><th>Satellite</th><th>Frequenza</th><th>Cosa trasmette</th></tr>
-        <tr><td>🛸 ISS</td><td style="color:var(--accent)">145.800 MHz</td><td>Voce FM, SSTV (foto), APRS (telemetria)</td></tr>
-        <tr><td>🌤 NOAA-15</td><td style="color:var(--accent)">137.620 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
-        <tr><td>🌤 NOAA-18</td><td style="color:var(--accent)">137.9125 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
-        <tr><td>🌤 NOAA-19</td><td style="color:var(--accent)">137.100 MHz</td><td>Immagini meteo APT in bianco/nero</td></tr>
-        <tr><td>🛰 METEOR-M2-3</td><td style="color:var(--accent)">137.900 MHz</td><td>Immagini meteo LRPT a colori (qualità superiore)</td></tr>
-      </table>
-    </section>
-
-    <section class="info-sec">
-      <h3>Elevazione — quanto è in alto</h3>
-      <p>È l'angolo verticale tra l'orizzonte e il satellite.</p>
-      <div class="info-diagram">
-        <div class="diag-row">
-          <span class="diag-dot" style="color:var(--c-now)">●</span>
-          <span><b>90°</b> — esattamente sopra la tua testa (zenith). Ricezione perfetta.</span>
-        </div>
-        <div class="diag-row">
-          <span class="diag-dot" style="color:var(--c-soon)">●</span>
-          <span><b>30–60°</b> — buona ricezione, satellite ben visibile.</span>
-        </div>
-        <div class="diag-row">
-          <span class="diag-dot" style="color:var(--text2)">●</span>
-          <span><b>10–30°</b> — ricezione possibile ma il segnale attraversa più atmosfera.</span>
-        </div>
-        <div class="diag-row">
-          <span class="diag-dot" style="color:#444">●</span>
-          <span><b>0–10°</b> — sull'orizzonte. Difficile ricevere: edifici e alberi bloccano il segnale.</span>
-        </div>
-      </div>
-      <p style="margin-top:8px">Nelle impostazioni puoi scegliere l'<b>elevazione minima</b> sotto cui il satellite non è considerato "in vista". Il cerchio tratteggiato sulla mappa è la zona di copertura calcolata con quella soglia.</p>
-    </section>
-
-    <section class="info-sec">
-      <h3>Azimut — in quale direzione</h3>
-      <p>È la direzione orizzontale del satellite, come una bussola. Ti dice <b>dove puntare l'antenna</b>.</p>
-      <div class="info-diagram">
-        <div class="diag-row"><span class="diag-dot">↑</span><span><b>0°</b> = Nord</span></div>
-        <div class="diag-row"><span class="diag-dot">→</span><span><b>90°</b> = Est</span></div>
-        <div class="diag-row"><span class="diag-dot">↓</span><span><b>180°</b> = Sud</span></div>
-        <div class="diag-row"><span class="diag-dot">←</span><span><b>270°</b> = Ovest</span></div>
-      </div>
-    </section>
-
-    <section class="info-sec">
-      <h3>Colori sulla mappa</h3>
-      <div class="info-diagram">
-        <div class="diag-row"><span class="diag-dot" style="color:var(--c-now)">●</span><span><b style="color:var(--c-now)">Verde</b> — satellite IN VISTA adesso. Accendi l'SDR e sintonizzati.</span></div>
-        <div class="diag-row"><span class="diag-dot" style="color:var(--c-soon)">●</span><span><b style="color:var(--c-soon)">Giallo</b> — passaggio entro 2 ore. Prepara antenna e software.</span></div>
-        <div class="diag-row"><span class="diag-dot" style="color:var(--c-idle)">●</span><span><b>Bianco</b> — nessun passaggio imminente, satellite lontano.</span></div>
-      </div>
-    </section>
-
-    <section class="info-sec">
-      <h3>Come usarlo in pratica</h3>
-      <ol class="info-steps">
-        <li>Guarda il pannello a sinistra o la lista passaggi in basso → trova il prossimo satellite giallo.</li>
-        <li>All'orario indicato, sintonizza il tuo SDR sulla frequenza del satellite.</li>
-        <li>Quando il satellite diventa <b style="color:var(--c-now)">verde</b> sei nella finestra di ricezione.</li>
-        <li>Registra il segnale audio (WAV) durante tutto il passaggio.</li>
-        <li>Decodifica le immagini con <b>WXtoImg</b> (NOAA APT), <b>SatDump</b> (METEOR LRPT) o <b>MMSSTV</b> (ISS SSTV).</li>
-      </ol>
-    </section>
-
-    <div class="mbtns" style="margin-top:18px"><button class="ok" onclick="closeInfo()">Chiudi</button></div>
   </div>
 </div>
 
@@ -462,7 +382,7 @@ async function init() {
     '<div style="padding:10px 8px;color:var(--text2);font-size:12px">⏳ Calcolo passaggi in corso...</div>';
   document.getElementById('loading').style.display = 'none';
 
-  setTimeout(() => { computePasses(); renderPasses(); }, 50);
+  setTimeout(() => { computePasses(); renderPasses(); guideFirstVisit(); }, 50);
 
   setInterval(updatePositions, 2000);
   setInterval(updateClock,     1000);
@@ -633,6 +553,7 @@ function satState(elev, nextPassMins) {
 }
 
 function stateColor(state) {
+  if (state === 'off')  return '#4a5c74';
   if (state === 'now')  return 'var(--c-now)';
   if (state === 'soon') return 'var(--c-soon)';
   return 'var(--c-idle)';
@@ -653,7 +574,7 @@ function updatePositions() {
     // Next pass time (in minutes) for this satellite
     const nextP = passes.find(p => p.sat.norad === sat.norad && p.end > now);
     const nextMin = nextP ? Math.max(0, (nextP.start - now) / 60000) : null;
-    const state = satState(elev, nextMin);
+    const state = sat.off ? 'off' : satState(elev, nextMin);
     const color = stateColor(state);
 
     // ── Marker con icona Lucide ruotata per direzione di viaggio ────────────
@@ -680,10 +601,10 @@ function updatePositions() {
       }
     }
     // Tooltip
-    const stateLabel = state === 'now' ? ' — IN VISTA' : '';
+    const stateLabel = state === 'now' ? ' — IN VISTA' : state === 'off' ? ' — DISMESSO' : '';
     satMarkers[sat.norad].setTooltipContent(
       `<b style="color:${color}">${sat.name}${stateLabel}</b><br>` +
-      `${sat.freq}<br>` +
+      (sat.off ? `${sat.offNote}<br>` : `${sat.freq}<br>`) +
       `Elevazione: <b>${elev.toFixed(1)}°</b>  Heading: ${heading.toFixed(0)}°<br>` +
       `Altitudine: ${pos.alt.toFixed(0)} km`
     );
@@ -693,14 +614,14 @@ function updatePositions() {
       satTracks[sat.norad].forEach(l => map.removeLayer(l));
     }
     const trackColor = color;
-    const segs = groundTrack(sat.satrec, now, 95, 30);
+    const segs = sat.off ? [] : groundTrack(sat.satrec, now, 95, 30);
     satTracks[sat.norad] = segs
       .filter(s => s.length > 1)
       .map(s => L.polyline(s, { color: trackColor, weight: state==='now'?2.5:1.5, opacity: state==='now'?0.75:0.4 }).addTo(map));
 
     // ── Visibility circle ───────────────────────
     if (satVisCirc[sat.norad]) { map.removeLayer(satVisCirc[sat.norad]); delete satVisCirc[sat.norad]; }
-    if (state === 'now' || elev > -10) {
+    if (!sat.off && (state === 'now' || elev > -10)) {
       const rKm = visRadius(pos.alt, minEl);
       satVisCirc[sat.norad] = L.circle([pos.lat, pos.lon], {
         radius: rKm * 1000,
@@ -732,13 +653,14 @@ function renderCards() {
       <div class="sat-name">
         ${sat.icon} ${sat.name}
         <span class="badge-now">IN VISTA</span>
+        ${sat.off ? '<span class="badge-off">DISMESSO</span>' : `<button class="top-btn" style="margin-left:auto;padding:1px 7px" title="Guida di puntamento" onclick="event.stopPropagation();openPointing(${sat.norad})">🎯</button>`}
       </div>
       <div class="sat-freq" id="freq-${sat.norad}" style="color:var(--c-idle)">${sat.freq}</div>
       <div class="sat-row">
         <div class="elev-lbl">El: <b id="el-${sat.norad}">—</b>°&nbsp; Az: <b id="az-${sat.norad}">—</b>°</div>
         <div class="np" id="np-${sat.norad}">calcolo...</div>
       </div>
-      <div style="font-size:10px;color:var(--text2);margin-top:3px">${sat.mode}</div>
+      <div style="font-size:10px;color:var(--text2);margin-top:3px">${sat.off ? sat.offNote : sat.mode}</div>
     `;
     d.onclick = () => selectSat(sat.norad);
     c.appendChild(d);
@@ -766,7 +688,9 @@ function updateCard(sat, elev, la, state, nextMin) {
 
   const npEl = document.getElementById(`np-${sat.norad}`);
   if (npEl) {
-    if (state === 'now') {
+    if (state === 'off') {
+      npEl.innerHTML = `<span style="color:var(--text2)">spento</span>`;
+    } else if (state === 'now') {
       npEl.innerHTML = `<span style="color:var(--c-now);font-weight:700">● OVERHEAD</span>`;
     } else if (nextMin !== null) {
       const m = Math.round(nextMin);
@@ -802,7 +726,7 @@ function computePasses() {
   const end = now.getTime() + 24 * 3600 * 1000;
   const step = 30 * 1000;
 
-  satellites.forEach(sat => {
+  satellites.filter(sat => !sat.off).forEach(sat => {
     let inPass = false, passStart, maxEl = 0, maxElTime, startAz;
     for (let t = now.getTime(); t < end; t += step) {
       const d = new Date(t);
@@ -868,11 +792,6 @@ function updateClock() {
 // ═══════════════════════════════════════════════
 //  SETTINGS MODAL
 // ═══════════════════════════════════════════════
-function openInfo()  { document.getElementById('info-overlay').classList.add('open'); }
-function closeInfo() { document.getElementById('info-overlay').classList.remove('open'); }
-document.getElementById('info-overlay').addEventListener('click', e => {
-  if (e.target === document.getElementById('info-overlay')) closeInfo();
-});
 
 function openSettings() {
   document.getElementById('i-lat').value  = userLat;
